@@ -133,21 +133,30 @@ function modeLearn(set, el) {
       el.querySelector("#again").onclick = () => { level = {}; store.set(key, level); next(); };
       return;
     }
-    // work on a small batch of 7 words at a time, lowest step first
-    const batch = left.sort((a, b) => steps(a) - steps(b)).slice(0, 7);
+    // Work on a small batch of 7 words at a time. Words already in progress stay in the
+    // batch until they're learnt, and new words only join as others finish.
+    const batch = left.sort((a, b) => steps(b) - steps(a) || a - b).slice(0, 7);
     const pool = batch.filter((i) => !recent.includes(i));
     const i = shuffle(pool.length ? pool : batch)[0];
     recent = [i, ...recent].slice(0, Math.min(2, batch.length - 1));
     ask(i);
   };
 
-  const header = () => `<div class="bar"><i style="width:${(100 * mastered()) / set.cards.length}%"></i></div>
-    <p class="muted" style="text-align:center">${mastered()} of ${set.cards.length} words learnt
+  // The bar fills a little with every correct step; the text counts fully learnt words.
+  const progress = () => {
+    const total = set.cards.length, learning = set.cards.filter((_, i) => steps(i) > 0 && steps(i) < 3).length;
+    const pct = (100 * set.cards.reduce((n, _, i) => n + Math.min(3, steps(i)), 0)) / (3 * total);
+    return `<div class="bar"><i style="width:${pct}%"></i></div>
+    <p class="muted" style="text-align:center">${mastered()} of ${total} words learnt${learning ? ` · ${learning} in progress` : ""}
     · <a href="#" id="reset">reset</a></p>`;
+  };
+  const header = () => `<div id="lhead">${progress()}</div>`;
 
   const answer = (i, ok, shown) => {
     level[i] = ok ? steps(i) + 1 : Math.max(0, steps(i) - 1);
     store.set(key, level);
+    el.querySelector("#lhead").innerHTML = progress();
+    el.querySelector("#reset").onclick = (e) => { e.preventDefault(); level = {}; store.set(key, level); next(); };
     const c = set.cards[i];
     const fb = el.querySelector(".feedback");
     fb.className = "feedback " + (ok ? "good" : "bad");
