@@ -84,35 +84,78 @@ function renderSet(set, mode) {
 }
 
 // ---------- Flashcards ----------
+// The deck is shuffled. Swipe right (or press →, or tap ✓) if you knew it: the card leaves the pile.
+// Swipe left (or ←, or ✗) if you didn't: it goes back in somewhere 4 to 8 cards later.
 function modeCards(set, el) {
-  let order = set.cards.map((_, i) => i), pos = 0, startBack = store.get("startBack", false);
+  let startBack = store.get("startBack", false), deck, known, missed, total;
+  const start = (only) => {
+    deck = shuffle(only || set.cards.map((_, i) => i));
+    total = deck.length; known = 0; missed = new Set();
+    draw();
+  };
+  const finish = () => {
+    el.innerHTML = `<div class="done"><h2>🎉 Done! You knew ${total - missed.size} of ${total} first time.</h2>
+      ${missed.size ? `<p>Still tricky: ${[...missed].map((i) => esc(set.cards[i].hanzi)).join("、")}</p>` : ""}
+      <div class="row">${missed.size ? `<button class="btn primary" id="tricky">Practise the tricky ones</button>` : ""}
+      <button class="btn ${missed.size ? "" : "primary"}" id="all">Start again</button></div></div>`;
+    el.querySelector("#all").onclick = () => start();
+    el.querySelector("#tricky")?.addEventListener("click", () => start([...missed]));
+  };
+  const judge = (ok) => {
+    const fc = el.querySelector("#fc");
+    fc.style.transition = "transform .25s, opacity .25s";
+    fc.style.transform = `translateX(${ok ? 400 : -400}px) rotate(${ok ? 18 : -18}deg)`;
+    fc.style.opacity = "0";
+    const i = deck.shift();
+    if (ok) known++;
+    else {
+      missed.add(i);
+      const gap = 4 + Math.floor(Math.random() * 5); // comes back 4–8 cards later
+      deck.splice(Math.min(gap, deck.length), 0, i);
+    }
+    setTimeout(() => (deck.length ? draw() : finish()), 230);
+  };
   const draw = () => {
-    const i = order[pos], c = set.cards[i];
+    const i = deck[0], c = set.cards[i];
     const front = `<div class="hanzi">${esc(c.hanzi)}</div>`;
     const back = `<div class="pinyin">${esc(c.pinyin)}</div><div class="eng">${esc(c.english)}</div>
       ${c.example ? `<div class="ex">${esc(c.example)}<br>${c.example_py ? `<span class="py">${esc(c.example_py)}</span><br>` : ""}${esc(c.example_en)}</div>` : ""}`;
-    el.innerHTML = `<div class="flash" id="fc"><div class="inner">
+    el.innerHTML = `<div class="bar"><i style="width:${(100 * known) / total}%"></i></div>
+      <p class="muted" style="text-align:center">${known} of ${total} known · ${deck.length} left in the pile</p>
+      <div class="flash" id="fc" style="touch-action:pan-y"><div class="inner">
         <div class="face">${startBack ? back : front}</div><div class="face back">${startBack ? front : back}</div></div></div>
-      <div class="row">${speakBtn(set.id, i)}
-        <button class="btn" id="prev">← Back</button><span class="muted">${pos + 1} / ${order.length}</span>
-        <button class="btn" id="next">Next →</button></div>
-      <div class="row"><button class="btn" id="shuf">Shuffle</button>
-        <button class="btn" id="side">Start with ${startBack ? "characters" : "English"}</button></div>
-      <p class="muted" style="text-align:center">Tap the card to flip it. Keyboard: space flips, arrows move.</p>`;
+      <div class="row"><button class="btn" id="no">✗ Still learning</button>${speakBtn(set.id, i)}<button class="btn primary" id="yes">✓ Know it</button></div>
+      <div class="row"><button class="btn" id="side">Start with ${startBack ? "characters" : "English"}</button></div>
+      <p class="muted" style="text-align:center">Tap to flip. Swipe right if you knew it, left if you didn't.<br>Keyboard: space flips, → knew it, ← didn't.</p>`;
     const fc = el.querySelector("#fc");
-    fc.onclick = () => fc.classList.toggle("flipped");
-    el.querySelector("#prev").onclick = () => { pos = (pos - 1 + order.length) % order.length; draw(); };
-    el.querySelector("#next").onclick = () => { pos = (pos + 1) % order.length; draw(); };
-    el.querySelector("#shuf").onclick = () => { order = shuffle(order); pos = 0; draw(); };
+    // drag / swipe
+    let x0 = null, dx = 0;
+    fc.onpointerdown = (e) => { x0 = e.clientX; dx = 0; fc.setPointerCapture(e.pointerId); fc.style.transition = "none"; };
+    fc.onpointermove = (e) => {
+      if (x0 === null) return;
+      dx = e.clientX - x0;
+      fc.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
+      fc.style.boxShadow = Math.abs(dx) > 40 ? `0 0 0 4px ${dx > 0 ? "var(--good)" : "var(--bad)"}` : "";
+      fc.style.borderRadius = "18px";
+    };
+    fc.onpointerup = () => {
+      if (x0 === null) return; x0 = null;
+      if (Math.abs(dx) > 90) return judge(dx > 0);
+      fc.style.transition = "transform .2s"; fc.style.transform = ""; fc.style.boxShadow = "";
+      if (Math.abs(dx) < 8) fc.classList.toggle("flipped");
+    };
+    el.querySelector("#yes").onclick = () => judge(true);
+    el.querySelector("#no").onclick = () => judge(false);
     el.querySelector("#side").onclick = () => { startBack = !startBack; store.set("startBack", startBack); draw(); };
   };
   document.onkeydown = (e) => {
-    if (!document.getElementById("fc")) return;
-    if (e.key === " ") { e.preventDefault(); document.getElementById("fc").click(); }
-    if (e.key === "ArrowRight") el.querySelector("#next").click();
-    if (e.key === "ArrowLeft") el.querySelector("#prev").click();
+    const fc = document.getElementById("fc");
+    if (!fc) return;
+    if (e.key === " ") { e.preventDefault(); fc.classList.toggle("flipped"); }
+    if (e.key === "ArrowRight") judge(true);
+    if (e.key === "ArrowLeft") judge(false);
   };
-  draw();
+  start();
 }
 
 // ---------- Learn ----------
