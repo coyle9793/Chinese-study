@@ -123,7 +123,10 @@ function modeLearn(set, el) {
   let level = store.get(key, {}); // card index -> steps passed (0..3)
   const steps = (i) => level[i] || 0;
   const mastered = () => set.cards.filter((_, i) => steps(i) >= 3).length;
-  let recent = [];
+  // Spacing: a word you got wrong waits at least 5 other questions before it comes back;
+  // a word you got right waits at least 2.
+  const WRONG_GAP = 5, RIGHT_GAP = 2;
+  let turn = 0, dueAt = {};
 
   const next = () => {
     const left = set.cards.map((_, i) => i).filter((i) => steps(i) < 3);
@@ -136,10 +139,12 @@ function modeLearn(set, el) {
     // Work on a small batch of 7 words at a time. Words already in progress stay in the
     // batch until they're learnt, and new words only join as others finish.
     const batch = left.sort((a, b) => steps(b) - steps(a) || a - b).slice(0, 7);
-    const pool = batch.filter((i) => !recent.includes(i));
-    const i = shuffle(pool.length ? pool : batch)[0];
-    recent = [i, ...recent].slice(0, Math.min(2, batch.length - 1));
-    ask(i);
+    // Bring in more words if everything in the batch is still waiting its turn.
+    let ready = batch.filter((i) => (dueAt[i] ?? 0) <= turn);
+    if (!ready.length) ready = left.filter((i) => (dueAt[i] ?? 0) <= turn);
+    if (!ready.length) { const soonest = Math.min(...left.map((i) => dueAt[i] ?? 0)); ready = left.filter((i) => (dueAt[i] ?? 0) === soonest); }
+    turn++;
+    ask(shuffle(ready)[0]);
   };
 
   // The bar fills a little with every correct step; the text counts fully learnt words.
@@ -154,6 +159,7 @@ function modeLearn(set, el) {
 
   const answer = (i, ok, shown) => {
     level[i] = ok ? steps(i) + 1 : Math.max(0, steps(i) - 1);
+    dueAt[i] = turn + (ok ? RIGHT_GAP : WRONG_GAP);
     store.set(key, level);
     el.querySelector("#lhead").innerHTML = progress();
     el.querySelector("#reset").onclick = (e) => { e.preventDefault(); level = {}; store.set(key, level); next(); };
