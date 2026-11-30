@@ -153,6 +153,7 @@ function modeLearn(set, el) {
     const pct = (100 * set.cards.reduce((n, _, i) => n + Math.min(3, steps(i)), 0)) / (3 * total);
     return `<div class="bar"><i style="width:${pct}%"></i></div>
     <p class="muted" style="text-align:center">${mastered()} of ${total} words learnt${learning ? ` · ${learning} in progress` : ""}
+    <br><small>Each word needs 3 right answers, then it's done and won't come back.</small>
     · <a href="#" id="reset">reset</a></p>`;
   };
   const header = () => `<div id="lhead">${progress()}</div>`;
